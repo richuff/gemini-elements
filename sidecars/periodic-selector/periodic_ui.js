@@ -377,6 +377,17 @@
     el.click();
   }
 
+  // 轮询等待选择器出现（原生菜单为异步渲染，固定短等待可能错过挂载时机）
+  async function waitForSelector(selector, timeout = 1000, interval = 50) {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      const el = document.querySelector(selector);
+      if (el) return el;
+      await new Promise(r => setTimeout(r, interval));
+    }
+    return null;
+  }
+
   // 静默执行模型切换（彻底屏蔽原生菜单弹出，优先原生 React 状态切换，带状态锁定检查与真实校验）
   window.__selectRealModel = async function (targetLabel) {
     const nativeTrigger = document.querySelector('button[data-testid="model-selector-trigger"]');
@@ -430,7 +441,8 @@
     nativeTrigger.setAttribute('style', 'position:fixed !important; bottom:0 !important; left:0 !important; opacity:0 !important; pointer-events:none !important;');
 
     simulateFullClick(nativeTrigger);
-    await new Promise(r => setTimeout(r, 150));
+    // 原生菜单异步挂载，轮询等待菜单项出现而非固定短等待
+    await waitForSelector('[role="menuitem"]', 1000);
 
     const menuItems = Array.from(document.querySelectorAll('[role="menuitem"]'));
     const targetNorm = targetLabel.toLowerCase();
@@ -547,13 +559,15 @@
     nativeTrigger.setAttribute('style', 'position:fixed !important; bottom:0 !important; left:0 !important; opacity:0 !important; pointer-events:none !important;');
 
     simulateFullClick(nativeTrigger);
-    await new Promise(r => setTimeout(r, 180));
+    // 原生菜单异步挂载，轮询等待菜单项出现而非固定短等待
+    await waitForSelector('[data-testid="model-selector-effort-group"]', 1000);
 
     let success = false;
     const effortGroup = document.querySelector('[data-testid="model-selector-effort-group"]')?.closest('[role="menuitem"]');
     if (effortGroup) {
       effortGroup.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
-      await new Promise(r => setTimeout(r, 220));
+      // 档位子菜单异步展开，轮询等待选项出现
+      await waitForSelector('[data-testid="model-selector-effort-option"]', 1000);
 
       const tNorm = effortTier.toLowerCase();
       let optSpan = document.querySelector(`[data-testid="model-selector-effort-option"][data-effort="${tNorm}"]`);
@@ -1467,7 +1481,7 @@
         max-height: 600px;
         opacity: 1;
         transform: translateY(0);
-        overflow: hidden;
+        overflow-y: auto;
         transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.28s ease, transform 0.28s ease, margin-top 0.3s ease;
       }
       .agy-other-grid.collapsed {
