@@ -1092,6 +1092,10 @@
       /* 周期表网格滚动区（大屏宽景 HUD 视图） */
       .agy-p-body {
         padding: 14px 22px;
+        /* flex 子项必须允许收缩（min-height:0），否则内容超高时会被
+           对话框 overflow:hidden 裁切且无法内部滚动 */
+        flex: 1;
+        min-height: 0;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
