@@ -23,6 +23,21 @@ const UI_SCRIPT_PATH = path.join(__dirname, 'periodic_ui.js');
 
 const LOG = (...args) => console.log('[gemini-elements-sidecar]', ...args);
 
+// 从 UI 脚本源码中提取版本号，避免两处硬编码耦合导致版本不同步时无限重复注入
+const UI_VERSION_MATCH = (() => {
+  try {
+    return readFileSync(UI_SCRIPT_PATH, 'utf8').match(/UI_VERSION\s*=\s*['"]([^'"]+)['"]/);
+  } catch (_) {
+    return null;
+  }
+})();
+const EXPECTED_UI_VERSION = UI_VERSION_MATCH ? UI_VERSION_MATCH[1] : null;
+// 版本校验表达式：读取失败时不做版本检查（仅依赖 DOM 状态判断是否需要注入）
+const VERSION_CHECK_EXPR = EXPECTED_UI_VERSION !== null
+  ? `window.__agyElementsVer === ${JSON.stringify(EXPECTED_UI_VERSION)}`
+  : 'true';
+LOG(`[Init] UI script version detected: ${EXPECTED_UI_VERSION || '(unknown, version check disabled)'}`);
+
 // 读取 DevTools 端口文件
 function getDevToolsPort() {
   const home = homedir();
@@ -48,7 +63,7 @@ function getDevToolsPort() {
 
 function fetchJson(url) {
   return new Promise((resolve, reject) => {
-    http.get(url, { timeout: 3000 }, (res) => {
+    const req = http.get(url, { timeout: 3000 }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
@@ -58,7 +73,12 @@ function fetchJson(url) {
           reject(e);
         }
       });
-    }).on('error', reject);
+    });
+    // 超时必须销毁 socket 并 reject，否则 Promise 永久挂起会卡死守护循环
+    req.on('timeout', () => {
+      req.destroy(new Error(`Request timed out: ${url}`));
+    });
+    req.on('error', reject);
   });
 }
 
@@ -91,6 +111,34 @@ class PageSession {
     this.healthInterval = null;
     this.closed = false;
     this.isInjecting = false;
+    this.pollIntervalMs = 1000;
+    this.stableChecks = 0;
+  }
+
+  // 动态调整轮询频率：页面稳定时逐步降频，出现变化时立即恢复高频
+  setPollRate(ms) {
+    if (this.closed || !this.healthInterval) return;
+    if (this.pollIntervalMs === ms) return;
+    this.pollIntervalMs = ms;
+    clearInterval(this.healthInterval);
+    this.healthInterval = setInterval(() => {
+      this.checkAndInject();
+    }, ms);
+  }
+
+  adjustPollRate(state) {
+    if (state === 'ready') {
+      this.stableChecks += 1;
+      if (this.stableChecks >= 3 && this.pollIntervalMs < 10000) {
+        this.pollIntervalMs = Math.min(10000, this.pollIntervalMs * 2);
+        this.stableChecks = 0;
+        this.setPollRate(this.pollIntervalMs);
+      }
+    } else {
+      this.pollIntervalMs = 1000;
+      this.stableChecks = 0;
+      this.setPollRate(this.pollIntervalMs);
+    }
   }
 
   start() {
@@ -117,6 +165,7 @@ class PageSession {
         const msg = JSON.parse(event.data);
         if (msg.method === 'Page.frameNavigated' || msg.method === 'Page.loadEventFired') {
           LOG(`[Target ${this.id}] Page navigated or reloaded. Will wait for system ready...`);
+          this.adjustPollRate('navigation');
         }
         if (msg.id === 9999 && msg.result?.result?.value) {
           const state = msg.result.result.value;
@@ -152,7 +201,7 @@ class PageSession {
             const customBtn = document.getElementById('agy-custom-model-trigger');
             const overlay = document.getElementById('agy-periodic-modal-overlay');
             const observer = !!window.__agyElementsObserver;
-            const isLatestVer = window.__agyElementsVer === '20261125-v4';
+            const isLatestVer = ${VERSION_CHECK_EXPR};
 
             // 1. 系统尚未加载完成（等待 React 挂载 composer 和原生模型按钮）
             if (!ready || !nativeTrigger) {
@@ -180,6 +229,8 @@ class PageSession {
     } else if (state === 'waiting_system_ready') {
       // 系统尚未就绪，静默等待下一次检测
     }
+    // 依据状态自适应轮询频率（ready 时降频，其余恢复高频）
+    this.adjustPollRate(state);
   }
 
   doInject() {
@@ -222,7 +273,11 @@ class ElementsDaemon {
   }
 
   async start() {
-    await acquireSingleInstanceLock(58118);
+    const lock = await acquireSingleInstanceLock(58118);
+    if (lock === false) {
+      LOG('[Mutex] Failed to acquire single-instance lock. Daemon will not start.');
+      process.exit(1);
+    }
     LOG('Starting Gemini Elements Periodic Table Sidecar Daemon (Multi-Target Ready)...');
     this.loop();
   }
@@ -237,11 +292,17 @@ class ElementsDaemon {
         }
 
         const targets = await fetchJson(`http://127.0.0.1:${port}/json/list`);
-        const validTargets = targets.filter(t => 
-          t.type === 'page' && 
-          !t.url?.startsWith('data:') && 
-          (t.url?.includes('127.0.0.1') || t.url?.includes('/c/') || (t.title && (t.title.includes('Antigravity') || t.title.includes('Gemini'))))
-        );
+        const validTargets = targets.filter(t => {
+          if (t.type !== 'page') return false;
+          const url = (t.url || '').toLowerCase();
+          if (url.startsWith('data:')) return false;
+          // 排除浏览器/调试器内部页面，避免注入到无关目标
+          if (/^(chrome|chrome-extension|devtools|about|edge|brave|vivaldi):/.test(url)) return false;
+          const title = (t.title || '').toLowerCase();
+          return url.includes('127.0.0.1') || url.includes('localhost') ||
+                 url.includes('/c/') || url.startsWith('file:') ||
+                 title.includes('antigravity') || title.includes('gemini');
+        });
 
         const currentTargetIds = new Set(validTargets.map(t => t.id));
 
@@ -269,6 +330,11 @@ class ElementsDaemon {
     }
   }
 }
+
+// 兜底异常处理：记录并继续运行，避免偶发异常导致守护进程退出后无人自愈
+process.on('uncaughtException', (err) => {
+  LOG('Uncaught exception (recovering):', err?.message || err);
+});
 
 const daemon = new ElementsDaemon();
 daemon.start();
