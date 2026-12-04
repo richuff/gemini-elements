@@ -332,11 +332,11 @@
     });
 
     // 目录补全：补充 CATALOG_ELEMENT_MODELS 中尚未在 liveOptions 中出现的已知 Gemini 4 元素模型
+    const catalogCurrent = getCurrentActiveModel();
     CATALOG_ELEMENT_MODELS.forEach(cat => {
       const elem = ALL_ELEMENTS.find(e => e.en.toLowerCase() === cat.elemEn.toLowerCase() || e.zh === cat.elemZh);
       if (elem && !discoveredElemModels.has(elem.z)) {
-        const cur = getCurrentActiveModel();
-        const isCurrentActive = cur.toLowerCase().includes(cat.elemEn.toLowerCase()) || cur.includes(cat.elemZh);
+        const isCurrentActive = catalogCurrent.toLowerCase().includes(cat.elemEn.toLowerCase()) || catalogCurrent.includes(cat.elemZh);
 
         discoveredElemModels.set(elem.z, {
           label: cat.label,
@@ -391,13 +391,13 @@
     }
 
     const live = getLiveModelInfo();
-    if (live && live.setSelectedModel && live.modelOptions) {
+    if (live && typeof live.setSelectedModel === 'function' && live.modelOptions) {
       const targetNorm = targetLabel.toLowerCase();
       const options = Array.from(live.modelOptions);
       const match = options.find(opt => (opt.label || '').toLowerCase() === targetNorm) ||
                     options.find(opt => {
                       const l = (opt.label || '').toLowerCase();
-                      return l.includes(targetNorm) || targetNorm.includes(l);
+                      return l && (l.includes(targetNorm) || targetNorm.includes(l));
                     });
 
       if (match) {
@@ -408,7 +408,10 @@
         live.setSelectedModel(match);
         await new Promise(r => setTimeout(r, 80));
         const afterLive = getLiveModelInfo();
-        const verified = afterLive?.selectedModel?.value === match.value || afterLive?.selectedModel?.label === match.label;
+        // 兼容 selectedModel 为对象或纯字符串两种结构，避免验证误判导致走脆弱的 DOM 回退
+        const sm = afterLive?.selectedModel;
+        const verified = (sm && typeof sm === 'object' && (sm.value === match.value || sm.label === match.label)) ||
+                         sm === match.value || sm === match.label;
         if (verified) {
           getCurrentActiveModel();
           updateTriggerButton();
@@ -503,7 +506,7 @@
     }
 
     const live = getLiveModelInfo();
-    if (live && live.setSelectedModel && live.modelOptions) {
+    if (live && typeof live.setSelectedModel === 'function' && live.modelOptions) {
       const baseNorm = modelBase.toLowerCase();
       const options = Array.from(live.modelOptions);
 
@@ -524,7 +527,10 @@
         live.setSelectedModel(match);
         await new Promise(r => setTimeout(r, 80));
         const afterLive = getLiveModelInfo();
-        const verified = afterLive?.selectedModel?.value === match.value || afterLive?.selectedModel?.label === match.label;
+        // 兼容 selectedModel 为对象或纯字符串两种结构，避免验证误判导致走脆弱的 DOM 回退
+        const sm = afterLive?.selectedModel;
+        const verified = (sm && typeof sm === 'object' && (sm.value === match.value || sm.label === match.label)) ||
+                         sm === match.value || sm === match.label;
         if (verified) {
           getCurrentActiveModel();
           updateTriggerButton();
@@ -869,7 +875,7 @@
 
     const normModel = modelName.toLowerCase();
     const normCurrent = currentModelName.toLowerCase();
-    if (normCurrent.includes(normModel)) {
+    if (normModel && normCurrent.includes(normModel)) {
       if (/xhigh|extra\s*high|极高|超高/i.test(normCurrent)) {
         const idx = tiers.findIndex(t => t.key === 'xhigh');
         if (idx >= 0) initialTierIdx = idx;
@@ -1928,6 +1934,12 @@
     }
     document.addEventListener('keydown', onEscKeyDown);
     escKeyHandler = onEscKeyDown;
+
+    // 气泡为 fixed 定位，模态框滚动时锚点会移走，自动隐藏避免悬空错位
+    const pBody = document.getElementById('agy-p-body');
+    if (pBody) {
+      pBody.addEventListener('scroll', () => hideEffortPopover(), { passive: true });
+    }
   }
 
   // 渲染周期表格子与下方其他模型（完全纯净 DOM 渲染，绝不触发任何外部 API）
@@ -1996,7 +2008,7 @@
       if (matchedModel) {
         const isCurrent = normCurrent.includes(matchedModel.elemEn.toLowerCase()) || 
                           normCurrent.includes(matchedModel.elemZh) ||
-                          normCurrent.includes(matchedModel.label.toLowerCase());
+                          (matchedModel.label && normCurrent.includes(matchedModel.label.toLowerCase()));
         const isAvailable = matchedModel.available;
 
         if (isCurrent) {
@@ -2095,11 +2107,11 @@
     // 渲染最下方“其他模型”
     otherModelsList.forEach(m => {
       const card = document.createElement('div');
-      const isCurrent = normCurrent.includes(m.label.toLowerCase()) || 
-        (m.label.toLowerCase().includes('flash') && normCurrent.includes('flash')) ||
-        (m.label.toLowerCase().includes('sonnet') && normCurrent.includes('sonnet')) ||
-        (m.label.toLowerCase().includes('opus') && normCurrent.includes('opus')) ||
-        (m.label.toLowerCase().includes('gpt-oss') && normCurrent.includes('gpt-oss'));
+      const isCurrent = (m.label && normCurrent.includes(m.label.toLowerCase())) || 
+        (m.label && m.label.toLowerCase().includes('flash') && normCurrent.includes('flash')) ||
+        (m.label && m.label.toLowerCase().includes('sonnet') && normCurrent.includes('sonnet')) ||
+        (m.label && m.label.toLowerCase().includes('opus') && normCurrent.includes('opus')) ||
+        (m.label && m.label.toLowerCase().includes('gpt-oss') && normCurrent.includes('gpt-oss'));
       const isAvailable = m.available;
 
       card.className = 'agy-other-card';

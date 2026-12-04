@@ -113,6 +113,7 @@ class PageSession {
     this.isInjecting = false;
     this.pollIntervalMs = 1000;
     this.stableChecks = 0;
+    this.injectionFailures = 0;
   }
 
   // 动态调整轮询频率：页面稳定时逐步降频，出现变化时立即恢复高频
@@ -135,7 +136,8 @@ class PageSession {
         this.setPollRate(this.pollIntervalMs);
       }
     } else {
-      this.pollIntervalMs = 1000;
+      // 连续注入失败时降频到 5s，避免无效重试过密
+      this.pollIntervalMs = this.injectionFailures >= 3 ? 5000 : 1000;
       this.stableChecks = 0;
       this.setPollRate(this.pollIntervalMs);
     }
@@ -170,6 +172,22 @@ class PageSession {
         if (msg.id === 9999 && msg.result?.result?.value) {
           const state = msg.result.result.value;
           this.handleState(state);
+        }
+        // 校验注入执行结果：UI 脚本若在页面中抛异常，必须记录错误，
+        // 否则版本号永远无法设置，会陷入“无限重复注入 + 误报成功”的死循环
+        if (msg.id === 8888) {
+          if (msg.error) {
+            this.injectionFailures++;
+            LOG(`[Target ${this.id}] Injection failed (CDP error):`, msg.error?.message || JSON.stringify(msg.error));
+          } else if (msg.result?.exceptionDetails) {
+            this.injectionFailures++;
+            const detail = msg.result.exceptionDetails;
+            const desc = detail?.exception?.description || detail?.text || 'unknown error';
+            LOG(`[Target ${this.id}] Injection failed (page exception):`, String(desc).slice(0, 500));
+          } else {
+            this.injectionFailures = 0;
+            LOG(`[Target ${this.id}] Injected periodic_ui.js successfully (verified by CDP response).`);
+          }
         }
       } catch (_) {}
     };
@@ -243,7 +261,7 @@ class PageSession {
         method: 'Runtime.evaluate',
         params: { expression: uiCode, userGesture: true }
       }));
-      LOG(`[Target ${this.id}] Injected periodic_ui.js successfully.`);
+      LOG(`[Target ${this.id}] Injecting periodic_ui.js... (result verified on next CDP response)`);
     } catch (e) {
       LOG(`[Target ${this.id}] Failed to read or send UI script:`, e.message);
     } finally {
@@ -292,6 +310,11 @@ class ElementsDaemon {
         }
 
         const targets = await fetchJson(`http://127.0.0.1:${port}/json/list`);
+        if (!Array.isArray(targets)) {
+          LOG('Unexpected /json/list response (not an array), skipping this cycle.');
+          await new Promise(r => setTimeout(r, 1500));
+          continue;
+        }
         const validTargets = targets.filter(t => {
           if (t.type !== 'page') return false;
           const url = (t.url || '').toLowerCase();
