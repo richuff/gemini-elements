@@ -131,15 +131,15 @@ class PageSession {
     if (state === 'ready') {
       this.stableChecks += 1;
       if (this.stableChecks >= 3 && this.pollIntervalMs < 10000) {
-        this.pollIntervalMs = Math.min(10000, this.pollIntervalMs * 2);
         this.stableChecks = 0;
-        this.setPollRate(this.pollIntervalMs);
+        // 注意：必须在修改 pollIntervalMs 之前计算新值并交给 setPollRate，
+        // 否则 setPollRate 内的起点比较会失效，导致定时器永远不重建
+        this.setPollRate(Math.min(10000, this.pollIntervalMs * 2));
       }
     } else {
       // 连续注入失败时降频到 5s，避免无效重试过密
-      this.pollIntervalMs = this.injectionFailures >= 3 ? 5000 : 1000;
       this.stableChecks = 0;
-      this.setPollRate(this.pollIntervalMs);
+      this.setPollRate(this.injectionFailures >= 3 ? 5000 : 1000);
     }
   }
 
