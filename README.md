@@ -64,7 +64,7 @@ gemini-elements/
 │       └── SKILL.md             # Antigravity skill description
 ├── plugin.json                  # Antigravity plugin manifest
 ├── README.md                    # English documentation
-├── README_zh.md                 # Chinese documentation
+├── README.zh-CN.md                 # Chinese documentation
 ├── LICENSE                      # MIT License
 └── start-sidecar.cmd            # Windows quick-start script
 ```

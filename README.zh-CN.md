@@ -72,7 +72,7 @@ gemini-elements/
 │       └── SKILL.md             # Antigravity Skill 技能说明
 ├── plugin.json                  # 插件元信息配置
 ├── README.md                    # 英文说明文档
-├── README_zh.md                 # 中文说明文档
+├── README.zh-CN.md                 # 中文说明文档
 ├── LICENSE                      # MIT 开源协议
 └── start-sidecar.cmd            # Windows 便捷启动脚本
 ```
