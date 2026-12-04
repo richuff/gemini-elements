@@ -73,6 +73,12 @@ function fetchJson(url) {
           reject(e);
         }
       });
+      // 响应流中途出错（连接被重置、chunked 编码异常等）时 'end' 不会触发，
+      // 必须显式 reject，否则 Promise 永久挂起会卡死守护循环
+      res.on('error', (err) => {
+        req.destroy(err);
+        reject(err);
+      });
     });
     // 超时必须销毁 socket 并 reject，否则 Promise 永久挂起会卡死守护循环
     req.on('timeout', () => {

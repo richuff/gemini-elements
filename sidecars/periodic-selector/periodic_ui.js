@@ -193,6 +193,7 @@
   let matchedElementsMap = new Map(); // z -> modelInfo
   let otherModelsList = [];
   let escKeyHandler = null; // 模态框 Escape 监听器引用（用于清理，防止重复注入时泄漏）
+  let suppressEscClose = false; // 合成 Escape 标志：派发关闭原生菜单的 Escape 时，抑制自身监听器误关模态框
 
   // 动态探查 Antigravity 原生 React 状态中的 live 模型列表与选择器
   function getLiveModelInfo() {
@@ -462,11 +463,13 @@
 
     let success = false;
     if (!target) {
+      suppressEscClose = true;
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
       showToast(`⚠️ 接口中未找到模型 [${targetLabel}]`, 'warning');
     } else {
       const isDisabled = target.hasAttribute('data-disabled') || target.getAttribute('aria-disabled') === 'true' || target.innerText.includes('Unavailable');
       if (isDisabled) {
+        suppressEscClose = true;
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
         showToast(`🔒 当前账号暂无 [${targetLabel}] 使用权限`, 'warning');
       } else {
@@ -585,6 +588,7 @@
     }
 
     if (!success) {
+      suppressEscClose = true;
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
       showToast(`⚠️ 切换 [${modelBase}] 档位失败`, 'warning');
     }
@@ -874,15 +878,27 @@
 
     let top = rect.top - 14;
     let isBelow = false;
-    if (top < 130) {
-      top = rect.bottom + 14;
-      isBelow = true;
+    // 先设为可见再测量实际高度，按真实尺寸判断向上/向下是否溢出视口，
+    // 避免锚点靠近视口底部时气泡被裁切、靠近顶部时向上溢出
+    popover.style.left = `${left}px`;
+    popover.style.display = 'flex';
+    const popH = popover.offsetHeight || 0;
+    const margin = 8;
+    if (top - popH < margin) {
+      // 向上展开会超出视口顶部，改为向下
+      const belowTop = rect.bottom + 14;
+      if (belowTop + popH <= window.innerHeight - margin) {
+        top = belowTop;
+        isBelow = true;
+      } else {
+        // 上下均放不下：向上展开并贴顶
+        top = margin + popH;
+        isBelow = false;
+      }
     }
 
-    popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
     popover.classList.toggle('is-below', isBelow);
-    popover.style.display = 'flex';
 
     let initialTierIdx = tiers.findIndex(t => t.key === 'medium');
     if (initialTierIdx < 0) initialTierIdx = 0;
@@ -1590,6 +1606,19 @@
         border-top: 1.5px solid #0284c7;
       }
 
+      /* 气泡入场动画（此前仅引用未定义，动画静默失效；此处补全定义） */
+      @keyframes agy-pop-in {
+        from { opacity: 0; transform: translate(-50%, -92%) scale(0.94); }
+        to { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+      }
+      .agy-effort-popover.is-below {
+        animation-name: agy-pop-in-below;
+      }
+      @keyframes agy-pop-in-below {
+        from { opacity: 0; transform: translate(-50%, 8%) scale(0.94); }
+        to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      }
+
       /* 顶部信息行：大体参考图片2（左闪电、居中当前档位与模型名、右关闭） */
       .agy-popover-top-row {
         display: flex;
@@ -1941,6 +1970,11 @@
       if (e.target === overlay) closeModal();
     };
     const onEscKeyDown = (e) => {
+      // 合成 Escape（用于关闭原生菜单）不应触发模态框关闭逻辑
+      if (suppressEscClose) {
+        suppressEscClose = false;
+        return;
+      }
       if (e.key === 'Escape') {
         hideEffortPopover();
         if (overlay.classList.contains('active')) closeModal();
