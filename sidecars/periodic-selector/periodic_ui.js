@@ -721,6 +721,9 @@
       </div>
     `;
     document.body.appendChild(popover);
+    // 切换代次令牌：气泡关闭或重建时递增，使已排定的延迟切换失效，
+    // 避免用户关闭气泡后 180ms 仍被意外切换模型
+    popover.__switchToken = 0;
 
     // 绑定关闭按钮与内部防冒泡
     document.getElementById('agy-effort-close').onclick = (e) => {
@@ -771,7 +774,10 @@
       applyTierUI(safeIdx);
 
       if (triggerChange && currentEffortModel) {
+        const token = popover.__switchToken;
         setTimeout(() => {
+          // 气泡已关闭或重建（代次变化）时，放弃本次延迟切换
+          if (popover.__switchToken !== token) return;
           window.__selectModelWithEffort(currentEffortModel, currentActiveTiers[safeIdx].key);
         }, 180);
       }
@@ -849,6 +855,23 @@
     thumb.addEventListener('pointermove', handleMove);
     thumb.addEventListener('pointerup', onPointerUp);
     thumb.addEventListener('pointercancel', onPointerUp);
+
+    // 键盘支持：role="slider" 的滑块必须响应方向键（无障碍）
+    thumb.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        snapToTier(currentTierIdx - 1, true);
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        snapToTier(currentTierIdx + 1, true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        snapToTier(0, true);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        snapToTier(count - 1, true);
+      }
+    });
 
     // 点击轨道空白处吸附
     trackBase.addEventListener('click', (e) => {
@@ -928,7 +951,11 @@
 
   function hideEffortPopover() {
     const popover = document.getElementById('agy-effort-popover');
-    if (popover) popover.style.display = 'none';
+    if (popover) {
+      // 递增代次，使已排定的延迟档位切换失效（用户关闭气泡即视为取消）
+      popover.__switchToken = (popover.__switchToken || 0) + 1;
+      popover.style.display = 'none';
+    }
   }
 
   // Toast 提示条
