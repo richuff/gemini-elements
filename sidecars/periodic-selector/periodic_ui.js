@@ -192,13 +192,14 @@
   let currentModelName = '默认模型';
   let matchedElementsMap = new Map(); // z -> modelInfo
   let otherModelsList = [];
+  let escKeyHandler = null; // 模态框 Escape 监听器引用（用于清理，防止重复注入时泄漏）
 
   // 动态探查 Antigravity 原生 React 状态中的 live 模型列表与选择器
   function getLiveModelInfo() {
     const trigger = document.querySelector('button[data-testid="model-selector-trigger"]');
     if (!trigger) return null;
     const keys = Object.keys(trigger);
-    const reactKey = keys.find(k => k.startsWith('__reactFiber') || k.startsWith('__reactProps'));
+    const reactKey = keys.find(k => k.startsWith('__reactFiber')) || keys.find(k => k.startsWith('__reactProps'));
     if (!reactKey) return null;
 
     let fiber = trigger[reactKey];
@@ -484,7 +485,7 @@
     if (t === 'high') {
       return (/\(high\)/i.test(l) || /\bhigh\b/i.test(l)) && !/xhigh|extra\s*high/i.test(l);
     }
-    return new RegExp(`\\(${t}\\)|\\b${t}\\b`, 'i').test(l);
+    return new RegExp(`\(${t}\)|\b${t}\b`, 'i').test(l);
   }
 
   // 带有思考能级（动态支持 Low / Medium / High / XHigh）的模型切换（优先原生 React 状态切换，带状态锁定检查与真实校验）
@@ -781,7 +782,7 @@
       const rect = trackBase.getBoundingClientRect();
       const rawX = e.clientX - rect.left - 14;
       const available = rect.width - 28;
-      const ratio = Math.max(0, Math.min(1, rawX / available));
+      const ratio = available > 0 ? Math.max(0, Math.min(1, rawX / available)) : 0;
 
       thumb.style.left = `calc(14px + (100% - 28px) * ${ratio})`;
       trackFill.style.width = `calc(28px + (100% - 28px) * ${ratio})`;
@@ -815,7 +816,7 @@
       const rect = trackBase.getBoundingClientRect();
       const rawX = e.clientX - rect.left - 14;
       const available = rect.width - 28;
-      const ratio = Math.max(0, Math.min(1, rawX / available));
+      const ratio = available > 0 ? Math.max(0, Math.min(1, rawX / available)) : 0;
       const snapIdx = count > 1 ? Math.round(ratio * (count - 1)) : 0;
       snapToTier(snapIdx, true);
     }
@@ -832,7 +833,7 @@
       const rect = trackBase.getBoundingClientRect();
       const rawX = e.clientX - rect.left - 14;
       const available = rect.width - 28;
-      const ratio = Math.max(0, Math.min(1, rawX / available));
+      const ratio = available > 0 ? Math.max(0, Math.min(1, rawX / available)) : 0;
       const clickIdx = count > 1 ? Math.round(ratio * (count - 1)) : 0;
       snapToTier(clickIdx, true);
     });
@@ -847,7 +848,7 @@
     document.getElementById('agy-effort-model-title').textContent = modelName;
 
     const rect = anchorEl.getBoundingClientRect();
-    const popWidth = 310;
+    const popWidth = 320; // 与 CSS .agy-effort-popover 的 width: 320px 保持一致
     let left = rect.left + rect.width / 2;
     left = Math.max(popWidth / 2 + 16, Math.min(window.innerWidth - popWidth / 2 - 16, left));
 
@@ -1537,14 +1538,12 @@
         gap: 12px;
         width: 320px;
         transform: translate(-50%, -100%);
-        margin-top: -14px;
         opacity: 1 !important;
         animation: agy-pop-in 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
         pointer-events: auto;
       }
       .agy-effort-popover.is-below {
         transform: translate(-50%, 0);
-        margin-top: 14px;
       }
       .agy-effort-popover::after {
         content: "";
@@ -1667,7 +1666,6 @@
         transform: translate(-50%, -50%);
         transition: all 0.2s ease;
         z-index: 2;
-        pointer-events: none;
         opacity: 0.8;
       }
       .agy-pill-dot.dot-0 { left: 14px; }
@@ -1768,7 +1766,10 @@
   function getComposerContainer() {
     const nativeTrigger = document.querySelector('button[data-testid="model-selector-trigger"]');
     if (nativeTrigger) {
-      const mountParent = nativeTrigger.parentElement?.parentElement || nativeTrigger.parentElement;
+      // 逐级回退，最终兜底到 document.body，确保触发按钮始终能挂载到 DOM
+      const mountParent = nativeTrigger.parentElement?.parentElement ||
+                          nativeTrigger.parentElement ||
+                          document.body;
       const rootFooter = nativeTrigger.closest('[data-agent-composer-root]') || 
                          nativeTrigger.closest('footer') || 
                          nativeTrigger.closest('div[class*="input-footer"]') ||
@@ -1781,7 +1782,8 @@
     const rootFooter = document.querySelector('.agy-composer-footer') ||
                        document.querySelector('[data-agent-composer-root]') || 
                        document.querySelector('footer') || 
-                       document.querySelector('div[class*="input-footer"]');
+                       document.querySelector('div[class*="input-footer"]') ||
+                       document.body;
     return { nativeTrigger: null, mountParent: rootFooter, rootFooter };
   }
 
@@ -1820,12 +1822,15 @@
     }
 
     btn.innerHTML = `
-      <span class="elem-badge">${badge}</span>
-      <span class="model-label-text">${displayName}</span>
+      <span class="elem-badge"></span>
+      <span class="model-label-text"></span>
       <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 -960 960 960" fill="currentColor" style="opacity:0.6;">
         <path d="M480-357.85L253.85-584L296-626.15l184,184l184-184L706.15-584L480-357.85Z"></path>
       </svg>
     `;
+    // 模型名来自宿主应用，使用 textContent 避免 HTML 注入
+    btn.querySelector('.elem-badge').textContent = badge;
+    btn.querySelector('.model-label-text').textContent = displayName;
     btn.title = `当前模型：${displayName} (点击选择切换)`;
   }
 
@@ -1911,12 +1916,18 @@
       hideEffortPopover();
       if (e.target === overlay) closeModal();
     };
-    document.addEventListener('keydown', (e) => {
+    const onEscKeyDown = (e) => {
       if (e.key === 'Escape') {
         hideEffortPopover();
         if (overlay.classList.contains('active')) closeModal();
       }
-    });
+    };
+    // 移除上一次注入注册的监听器，避免重复注入时监听器累积泄漏
+    if (escKeyHandler) {
+      try { document.removeEventListener('keydown', escKeyHandler); } catch (_) {}
+    }
+    document.addEventListener('keydown', onEscKeyDown);
+    escKeyHandler = onEscKeyDown;
   }
 
   // 渲染周期表格子与下方其他模型（完全纯净 DOM 渲染，绝不触发任何外部 API）
@@ -2099,9 +2110,13 @@
       const tagClass = isCurrent ? 'tag-current' : (isAvailable ? 'tag-avail' : '');
 
       card.innerHTML = `
-        <span class="agy-other-name" title="${m.label}">${m.label}</span>
+        <span class="agy-other-name"></span>
         <span class="agy-other-tag ${tagClass}">${tagText}</span>
       `;
+      // 模型名来自宿主应用，使用 textContent 避免 HTML 注入
+      const nameSpan = card.querySelector('.agy-other-name');
+      nameSpan.textContent = m.label;
+      nameSpan.title = m.label;
 
       if (!isAvailable) {
         card.onclick = (e) => {
@@ -2218,6 +2233,7 @@
       window.__agyElementsCleanup = () => {
         try { if (window.__agyElementsObserver) window.__agyElementsObserver.disconnect(); } catch (_) {}
         try { if (window.__agyElementsHeartbeat) clearInterval(window.__agyElementsHeartbeat); } catch (_) {}
+        try { if (escKeyHandler) { document.removeEventListener('keydown', escKeyHandler); escKeyHandler = null; } } catch (_) {}
         try { document.getElementById('agy-periodic-modal-overlay')?.remove(); } catch (_) {}
         try { document.getElementById('agy-effort-popover')?.remove(); } catch (_) {}
         try { document.getElementById('agy-custom-model-trigger')?.remove(); } catch (_) {}
