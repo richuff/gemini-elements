@@ -205,11 +205,14 @@
 
     let fiber = trigger[reactKey];
     while (fiber) {
-      if (fiber.memoizedProps && fiber.memoizedProps.modelOptions) {
+      // fiber 节点从 memoizedProps 取属性；__reactProps 回退时对象本身就是 props，
+      // modelOptions 直接位于其自身，必须同时兼容两种结构，否则回退分支永远失效
+      const props = fiber.memoizedProps || fiber;
+      if (props && props.modelOptions) {
         return {
-          modelOptions: fiber.memoizedProps.modelOptions,
-          selectedModel: fiber.memoizedProps.selectedModel,
-          setSelectedModel: fiber.memoizedProps.setSelectedModel
+          modelOptions: props.modelOptions,
+          selectedModel: props.selectedModel,
+          setSelectedModel: props.setSelectedModel
         };
       }
       fiber = fiber.return;
@@ -2328,6 +2331,9 @@
         try { document.getElementById('agy-periodic-modal-overlay')?.remove(); } catch (_) {}
         try { document.getElementById('agy-effort-popover')?.remove(); } catch (_) {}
         try { document.getElementById('agy-custom-model-trigger')?.remove(); } catch (_) {}
+        // 同步移除注入的样式与提示条，避免外部调用清理后残留样式/提示残留
+        try { document.getElementById('agy-light-periodic-styles')?.remove(); } catch (_) {}
+        try { document.getElementById('agy-model-toast')?.remove(); } catch (_) {}
       };
       window.__agyElementsVer = UI_VERSION;
       console.log(`[GeminiElements] Pure Clean Periodic Selector Initialized (v${UI_VERSION}).`);
