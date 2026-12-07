@@ -3,7 +3,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "powershell -WindowStyle Hidden -Command \"Start-Process node -ArgumentList '%USERPROFILE%\\.gemini\\config\\plugins\\gemini-elements\\sidecars\\periodic-selector\\main.mjs' -WindowStyle Hidden\""
+        "command": "powershell -WindowStyle Hidden -Command \"Start-Process node -ArgumentList '$env:USERPROFILE\\.gemini\\config\\plugins\\gemini-elements\\sidecars\\periodic-selector\\main.mjs' -WindowStyle Hidden\""
       }
     ]
   }

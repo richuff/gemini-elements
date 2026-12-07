@@ -465,26 +465,30 @@
     });
 
     let success = false;
-    if (!target) {
-      suppressEscClose = true;
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-      showToast(`⚠️ 接口中未找到模型 [${targetLabel}]`, 'warning');
-    } else {
-      const isDisabled = target.hasAttribute('data-disabled') || target.getAttribute('aria-disabled') === 'true' || target.innerText.includes('Unavailable');
-      if (isDisabled) {
+    try {
+      if (!target) {
         suppressEscClose = true;
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-        showToast(`🔒 当前账号暂无 [${targetLabel}] 使用权限`, 'warning');
+        showToast(`⚠️ 接口中未找到模型 [${targetLabel}]`, 'warning');
       } else {
-        simulateFullClick(target);
-        success = true;
-        showToast(`⚡ 已成功切换模型至：${targetLabel}`, 'success');
+        const isDisabled = target.hasAttribute('data-disabled') || target.getAttribute('aria-disabled') === 'true' || target.innerText.includes('Unavailable');
+        if (isDisabled) {
+          suppressEscClose = true;
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+          showToast(`🔒 当前账号暂无 [${targetLabel}] 使用权限`, 'warning');
+        } else {
+          simulateFullClick(target);
+          success = true;
+          showToast(`⚡ 已成功切换模型至：${targetLabel}`, 'success');
+        }
       }
+    } finally {
+      // 无论成功、失败或中途异常，都必须恢复原生触发器样式与全局抑制状态，
+      // 否则原生选择器将永久停留在屏幕外隐藏状态且菜单被持续抑制
+      await new Promise(r => setTimeout(r, 80));
+      nativeTrigger.setAttribute('style', oldStyle);
+      document.body.classList.remove('agy-suppress-native-menu');
     }
-
-    await new Promise(r => setTimeout(r, 80));
-    nativeTrigger.setAttribute('style', oldStyle);
-    document.body.classList.remove('agy-suppress-native-menu');
 
     if (success) {
       closeModal();
@@ -569,38 +573,41 @@
     await waitForSelector('[data-testid="model-selector-effort-group"]', 1000);
 
     let success = false;
-    const effortGroup = document.querySelector('[data-testid="model-selector-effort-group"]')?.closest('[role="menuitem"]');
-    if (effortGroup) {
-      effortGroup.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
-      // 档位子菜单异步展开，轮询等待选项出现
-      await waitForSelector('[data-testid="model-selector-effort-option"]', 1000);
+    try {
+      const effortGroup = document.querySelector('[data-testid="model-selector-effort-group"]')?.closest('[role="menuitem"]');
+      if (effortGroup) {
+        effortGroup.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
+        // 档位子菜单异步展开，轮询等待选项出现
+        await waitForSelector('[data-testid="model-selector-effort-option"]', 1000);
 
-      const tNorm = effortTier.toLowerCase();
-      let optSpan = document.querySelector(`[data-testid="model-selector-effort-option"][data-effort="${tNorm}"]`);
-      if (!optSpan && tNorm === 'xhigh') {
-        optSpan = document.querySelector(`[data-testid="model-selector-effort-option"][data-effort="extra_high"], [data-testid="model-selector-effort-option"][data-effort="extra-high"]`);
+        const tNorm = effortTier.toLowerCase();
+        let optSpan = document.querySelector(`[data-testid="model-selector-effort-option"][data-effort="${tNorm}"]`);
+        if (!optSpan && tNorm === 'xhigh') {
+          optSpan = document.querySelector(`[data-testid="model-selector-effort-option"][data-effort="extra_high"], [data-testid="model-selector-effort-option"][data-effort="extra-high"]`);
+        }
+        const targetOption = optSpan?.closest('[role="menuitemradio"]') || optSpan;
+        if (targetOption) {
+          simulateFullClick(targetOption);
+          if (optSpan && optSpan !== targetOption) simulateFullClick(optSpan);
+          success = true;
+          const tierCap = tNorm === 'xhigh' ? 'Extra High' : (effortTier.charAt(0).toUpperCase() + effortTier.slice(1).toLowerCase());
+          showToast(`⚡ 已成功切换模型至：${modelBase} (${tierCap})`, 'success');
+        }
       }
-      const targetOption = optSpan?.closest('[role="menuitemradio"]') || optSpan;
-      if (targetOption) {
-        simulateFullClick(targetOption);
-        if (optSpan && optSpan !== targetOption) simulateFullClick(optSpan);
-        success = true;
-        const tierCap = tNorm === 'xhigh' ? 'Extra High' : (effortTier.charAt(0).toUpperCase() + effortTier.slice(1).toLowerCase());
-        showToast(`⚡ 已成功切换模型至：${modelBase} (${tierCap})`, 'success');
+
+      if (!success) {
+        suppressEscClose = true;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        showToast(`⚠️ 切换 [${modelBase}] 档位失败`, 'warning');
       }
+    } finally {
+      // 无论成功、失败或中途异常，都必须恢复原生触发器样式与全局抑制状态，
+      // 否则原生选择器将永久停留在屏幕外隐藏状态且菜单被持续抑制
+      await new Promise(r => setTimeout(r, 80));
+      nativeTrigger.setAttribute('style', oldStyle);
+      document.body.classList.remove('agy-suppress-native-menu');
+      hideEffortPopover();
     }
-
-    if (!success) {
-      suppressEscClose = true;
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-      showToast(`⚠️ 切换 [${modelBase}] 档位失败`, 'warning');
-    }
-
-    await new Promise(r => setTimeout(r, 80));
-    nativeTrigger.setAttribute('style', oldStyle);
-    document.body.classList.remove('agy-suppress-native-menu');
-
-    hideEffortPopover();
     if (success) {
       closeModal();
       setTimeout(() => {
