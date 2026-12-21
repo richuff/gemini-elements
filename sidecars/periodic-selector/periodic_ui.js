@@ -10,7 +10,7 @@
  */
 
 (function () {
-  const UI_VERSION = '20261125-v4';
+  const UI_VERSION = '20261219-v5';
   if (window.__agyElementsCleanup) {
     try { window.__agyElementsCleanup(); } catch (e) {}
   }
@@ -189,11 +189,315 @@
     { label: 'Gemini 4 Argon', elemEn: 'argon', elemZh: '氩', hasEffort: false }
   ];
 
-  let currentModelName = '默认模型';
+  // Bilingual i18n (English default, Simplified Chinese 'zh', persisted in localStorage)
+  const LANG_STORAGE_KEY = 'gemini-elements:lang';
+  function getStoredLang() {
+    try {
+      const saved = window.localStorage && window.localStorage.getItem(LANG_STORAGE_KEY);
+      return saved === 'zh' ? 'zh' : 'en';
+    } catch (_) {
+      return 'en';
+    }
+  }
+  let currentLang = getStoredLang();
+
+  const CAT_LABELS = {
+    en: {
+      nonmetal: 'Nonmetal',
+      noble: 'Noble Gas',
+      alkali: 'Alkali Metal',
+      alkaline: 'Alkaline Earth Metal',
+      metalloid: 'Metalloid',
+      halogen: 'Halogen',
+      'post-transition': 'Post-Transition Metal',
+      transition: 'Transition Metal',
+      lanthanide: 'Lanthanide',
+      actinide: 'Actinide'
+    },
+    zh: {
+      nonmetal: '非金属',
+      noble: '稀有气体',
+      alkali: '碱金属',
+      alkaline: '碱土金属',
+      metalloid: '类金属',
+      halogen: '卤素',
+      'post-transition': '贫金属',
+      transition: '过渡金属',
+      lanthanide: '镧系元素',
+      actinide: '锕系元素'
+    }
+  };
+
+  const I18N = {
+    en: {
+      defaultModel: 'Default Model',
+      triggerTooltip: (name) => `Current model: ${name} (Click to switch)`,
+      modalTitle: 'Model Selection Matrix',
+      modalSubtitle: '118 Chemical Elements + Lanthanide & Actinide Series · Open models glow',
+      settingsTitle: 'Settings',
+      settingsHeader: 'Settings',
+      settingsLangLabel: 'Language',
+      settingsLangHint: 'Applies live to all UI labels & tooltips',
+      closeEscTitle: 'Close (Esc)',
+      closeTitle: 'Close',
+      legendCurrent: 'Active',
+      legendAvailable: 'Open',
+      legendUnauthorized: 'Locked',
+      legendRadioactive: 'Radioactive',
+      seriesActinideTooltip: 'Actinide Series (89–103) · All radioactive nuclides · Click to jump to Actinides',
+      seriesLanthanideTooltip: 'Lanthanide Series (57–71) · Click to jump to Lanthanides',
+      radioactiveSeriesTitle: 'Radioactive series',
+      radioactiveNuclideTitle: 'Radioactive nuclide',
+      cellCurrentTooltip: (label, elem, catLabel) => `${elem.z}. ${elem.en} (${elem.s}) · ${catLabel} · Active model: ${label}`,
+      cellAvailableTooltip: (label, elem, catLabel) => `${elem.z}. ${elem.en} (${elem.s}) · ${catLabel} · Matched model: ${label} (Open · Click to switch)`,
+      cellUnauthorizedTooltip: (label, elem, catLabel) => `${elem.z}. ${elem.en} (${elem.s}) · ${catLabel} · Matched model: ${label} (Released · No access on current account)`,
+      cellUnreleasedTooltip: (elem, catLabel) => `${elem.z}. ${elem.en} (${elem.s}) · ${catLabel}${elem.radioactive ? ' [☢ Radioactive]' : ''} · Unreleased`,
+      fblockLanTitle: '★ Lanthanides',
+      fblockLanSub: '57 - 71 · Rare Earth Series',
+      fblockActTitle: '★★ Actinides',
+      fblockActSub: '89 - 103 · All Radioactive Series',
+      fblockCount: '15 Elements',
+      otherModelsTitle: 'Other Available Models',
+      otherModelsExpand: (count) => `Click to expand (${count}) ▾`,
+      otherModelsCollapse: 'Click to collapse ▴',
+      otherModelsEmpty: 'No other models detected',
+      otherTagCurrent: 'Active',
+      otherTagAvailable: 'Open',
+      otherTagLocked: 'Locked',
+      effortSliderAria: 'Reasoning effort level',
+      toastNoTrigger: '❌ Model selector not found',
+      toastBusy: '⏳ Conversation in progress; cannot switch model right now',
+      toastNoPermission: (label) => `🔒 Current account has no access to [${label}]`,
+      toastModelUnauthorized: (label) => `🔒 Model [${label}] is not accessible on your current account`,
+      toastSwitched: (label) => `⚡ Switched model to: ${label}`,
+      toastNotFound: (label) => `⚠️ Model [${label}] not found in selector`,
+      toastTierFailed: (label) => `⚠️ Failed to switch reasoning effort for [${label}]`,
+      toastUnreleased: (elem) => `ℹ️ Element [${elem.en} (${elem.s})]${elem.radioactive ? ' [☢ Radioactive]' : ''} has no released model yet`,
+      toastLangSwitched: '🌐 Switched language to English'
+    },
+    zh: {
+      defaultModel: '默认模型',
+      triggerTooltip: (name) => `当前模型：${name} (点击选择切换)`,
+      modalTitle: '模型选择矩阵',
+      modalSubtitle: '118 化学元素全周期与镧系·锕系放射性元素族 · 开放模型发光可选',
+      settingsTitle: '设置',
+      settingsHeader: '设置',
+      settingsLangLabel: '界面语言',
+      settingsLangHint: '即时切换所有界面文本与提示',
+      closeEscTitle: '关闭 (Esc)',
+      closeTitle: '关闭',
+      legendCurrent: '当前',
+      legendAvailable: '可选',
+      legendUnauthorized: '无权限',
+      legendRadioactive: '放射性',
+      seriesActinideTooltip: '锕系元素族 (89-103) · 全放射性元素核素 · 点击定位到下方锕系展区',
+      seriesLanthanideTooltip: '镧系元素族 (57-71) · 点击定位到下方镧系展区',
+      radioactiveSeriesTitle: '放射性元素族',
+      radioactiveNuclideTitle: '放射性核素',
+      cellCurrentTooltip: (label, elem, catLabel) => `${elem.z}. ${elem.zh} (${elem.en}) · ${catLabel} · 当前模型：${label}`,
+      cellAvailableTooltip: (label, elem, catLabel) => `${elem.z}. ${elem.zh} (${elem.en}) · ${catLabel} · 匹配模型：${label} (已开放 · 点击切换)`,
+      cellUnauthorizedTooltip: (label, elem, catLabel) => `${elem.z}. ${elem.zh} (${elem.en}) · ${catLabel} · 匹配模型：${label} (已发布 · 当前账号暂无使用权限)`,
+      cellUnreleasedTooltip: (elem, catLabel) => `${elem.z}. ${elem.zh} (${elem.en}) · ${catLabel}${elem.radioactive ? ' [☢ 放射性核素]' : ''} · 未发布`,
+      fblockLanTitle: '★ 镧系元素',
+      fblockLanSub: '57 - 71 · Lanthanides',
+      fblockActTitle: '★★ 锕系元素',
+      fblockActSub: '89 - 103 · 全放射性元素族',
+      fblockCount: '15 元素',
+      otherModelsTitle: '其他可用模型',
+      otherModelsExpand: (count) => `点击展开 (${count}) ▾`,
+      otherModelsCollapse: '点击收起 ▴',
+      otherModelsEmpty: '暂未检测到其他模型',
+      otherTagCurrent: '当前',
+      otherTagAvailable: '可选',
+      otherTagLocked: '待开放',
+      effortSliderAria: '思考推理档位',
+      toastNoTrigger: '❌ 未找到模型选择器',
+      toastBusy: '⏳ 对话运行中，暂不可切换模型',
+      toastNoPermission: (label) => `🔒 当前账号暂无 [${label}] 使用权限`,
+      toastModelUnauthorized: (label) => `🔒 模型 [${label}] 当前账号暂无使用权限`,
+      toastSwitched: (label) => `⚡ 已成功切换模型至：${label}`,
+      toastNotFound: (label) => `⚠️ 接口中未找到模型 [${label}]`,
+      toastTierFailed: (label) => `⚠️ 切换 [${label}] 档位失败`,
+      toastUnreleased: (elem) => `ℹ️ 元素 [${elem.zh} ${elem.en}]${elem.radioactive ? ' [☢ 放射性元素]' : ''} 暂未发布对应模型`,
+      toastLangSwitched: '🌐 界面语言已切换为简体中文'
+    }
+  };
+
+  function t(key, ...args) {
+    const dict = I18N[currentLang] || I18N.en;
+    const entry = dict[key] !== undefined ? dict[key] : I18N.en[key];
+    return typeof entry === 'function' ? entry(...args) : entry;
+  }
+
+  function getCategoryLabel(cat) {
+    const dict = CAT_LABELS[currentLang] || CAT_LABELS.en;
+    return dict[cat] || CAT_LABELS.en[cat] || cat || '';
+  }
+
+  function getElementDisplayName(elem) {
+    return currentLang === 'zh' ? elem.zh : elem.en;
+  }
+
+  function getTierTitleText(tier) {
+    if (!tier) return '';
+    if (currentLang === 'zh') {
+      return tier.key === 'xhigh' ? '极高 (Extra High)' : tier.zh;
+    }
+    return tier.name;
+  }
+
+  function getTierTickText(tier) {
+    if (!tier) return '';
+    return currentLang === 'zh' ? tier.zh : tier.name;
+  }
+
+  function getTickPositionStyle(idx, count) {
+    if (count <= 1) return 'left: 50%; transform: translateX(-50%);';
+    if (currentLang === 'en') {
+      if (idx === 0) return 'left: 2px; transform: none;';
+      if (idx === count - 1) return 'right: 0; left: auto; transform: none;';
+    }
+    const f = idx / (count - 1);
+    return `left: calc(14px + (100% - 28px) * ${f}); transform: translateX(-50%);`;
+  }
+
+  let currentModelName = '';
   let matchedElementsMap = new Map(); // z -> modelInfo
   let otherModelsList = [];
+  let otherExpanded = false;
   let escKeyHandler = null; // 模态框 Escape 监听器引用（用于清理，防止重复注入时泄漏）
   let suppressEscClose = false; // 合成 Escape 标志：派发关闭原生菜单的 Escape 时，抑制自身监听器误关模态框
+
+  function isSettingsPopoverOpen() {
+    const pop = document.getElementById('agy-settings-popover');
+    return !!(pop && pop.classList.contains('is-open'));
+  }
+
+  function hideSettingsPopover() {
+    const pop = document.getElementById('agy-settings-popover');
+    const btn = document.getElementById('agy-p-settings-btn');
+    if (pop) {
+      pop.classList.remove('is-open');
+      pop.setAttribute('aria-hidden', 'true');
+    }
+    if (btn) {
+      btn.classList.remove('is-open');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function showSettingsPopover() {
+    hideEffortPopover();
+    const pop = document.getElementById('agy-settings-popover');
+    const btn = document.getElementById('agy-p-settings-btn');
+    if (pop) {
+      updateSettingsPopoverUI();
+      pop.classList.add('is-open');
+      pop.setAttribute('aria-hidden', 'false');
+    }
+    if (btn) {
+      btn.classList.add('is-open');
+      btn.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  function toggleSettingsPopover() {
+    if (isSettingsPopoverOpen()) {
+      hideSettingsPopover();
+    } else {
+      showSettingsPopover();
+    }
+  }
+
+  function updateSettingsPopoverUI() {
+    const titleEl = document.getElementById('agy-settings-pop-title');
+    const langLabelEl = document.getElementById('agy-settings-lang-label');
+    const langHintEl = document.getElementById('agy-settings-lang-hint');
+    if (titleEl) titleEl.textContent = t('settingsHeader');
+    if (langLabelEl) langLabelEl.textContent = t('settingsLangLabel');
+    if (langHintEl) langHintEl.textContent = t('settingsLangHint');
+
+    const seg = document.getElementById('agy-lang-segmented');
+    if (seg) {
+      seg.setAttribute('aria-label', t('settingsLangLabel'));
+      seg.querySelectorAll('.agy-lang-opt').forEach((btn) => {
+        const active = btn.getAttribute('data-lang-opt') === currentLang;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  function updateOtherModelsHintUI() {
+    const hint = document.getElementById('agy-other-hint');
+    if (!hint) return;
+    hint.textContent = otherExpanded
+      ? t('otherModelsCollapse')
+      : t('otherModelsExpand', otherModelsList.length);
+  }
+
+  function applyModalI18n() {
+    const overlay = document.getElementById('agy-periodic-modal-overlay');
+    if (overlay) overlay.setAttribute('data-lang', currentLang);
+
+    const titleEl = document.getElementById('agy-p-title');
+    const subtitleEl = document.getElementById('agy-p-subtitle');
+    const settingsBtn = document.getElementById('agy-p-settings-btn');
+    const closeBtn = document.getElementById('agy-p-close');
+    const otherTitleEl = document.getElementById('agy-other-title-text');
+
+    if (titleEl) titleEl.textContent = t('modalTitle');
+    if (subtitleEl) subtitleEl.textContent = t('modalSubtitle');
+    if (settingsBtn) {
+      settingsBtn.title = t('settingsTitle');
+      settingsBtn.setAttribute('aria-label', t('settingsTitle'));
+    }
+    if (closeBtn) {
+      closeBtn.title = t('closeEscTitle');
+      closeBtn.setAttribute('aria-label', t('closeEscTitle'));
+    }
+    if (otherTitleEl) otherTitleEl.textContent = t('otherModelsTitle');
+
+    const legend = document.getElementById('agy-p-legend');
+    if (legend) {
+      legend.querySelectorAll('[data-i18n]').forEach((el) => {
+        const key = el.getAttribute('data-i18n');
+        if (key) el.textContent = t(key);
+      });
+    }
+
+    updateSettingsPopoverUI();
+    updateOtherModelsHintUI();
+  }
+
+  function applyLanguageLive(silent = false) {
+    applyModalI18n();
+    updateTriggerButton();
+    renderAll();
+
+    const effortPopover = document.getElementById('agy-effort-popover');
+    if (effortPopover && effortPopover.style.display !== 'none' && typeof effortPopover.__refreshI18n === 'function') {
+      effortPopover.__refreshI18n();
+    }
+
+    if (!silent) {
+      showToast(t('toastLangSwitched'), 'info');
+    }
+  }
+
+  function setLang(nextLang, silent = false) {
+    const normalized = nextLang === 'zh' ? 'zh' : 'en';
+    if (normalized === currentLang) {
+      updateSettingsPopoverUI();
+      return currentLang;
+    }
+    currentLang = normalized;
+    try {
+      if (window.localStorage) window.localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+    } catch (_) {}
+    applyLanguageLive(silent);
+    return currentLang;
+  }
 
   // 动态探查 Antigravity 原生 React 状态中的 live 模型列表与选择器
   function getLiveModelInfo() {
@@ -396,12 +700,12 @@
   window.__selectRealModel = async function (targetLabel) {
     const nativeTrigger = document.querySelector('button[data-testid="model-selector-trigger"]');
     if (!nativeTrigger) {
-      showToast('❌ 未找到模型选择器', 'error');
+      showToast(t('toastNoTrigger'), 'error');
       return false;
     }
 
     if (nativeTrigger.disabled || nativeTrigger.hasAttribute('disabled')) {
-      showToast('⏳ 对话运行中，暂不可切换模型', 'warning');
+      showToast(t('toastBusy'), 'warning');
       return false;
     }
 
@@ -417,7 +721,7 @@
 
       if (match) {
         if (match.disabled) {
-          showToast(`🔒 当前账号暂无 [${targetLabel}] 使用权限`, 'warning');
+          showToast(t('toastNoPermission', targetLabel), 'warning');
           return false;
         }
         live.setSelectedModel(match);
@@ -430,7 +734,7 @@
         if (verified) {
           getCurrentActiveModel();
           updateTriggerButton();
-          showToast(`⚡ 已成功切换模型至：${match.label}`, 'success');
+          showToast(t('toastSwitched', match.label), 'success');
           closeModal();
           return true;
         }
@@ -468,17 +772,17 @@
     if (!target) {
       suppressEscClose = true;
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-      showToast(`⚠️ 接口中未找到模型 [${targetLabel}]`, 'warning');
+      showToast(t('toastNotFound', targetLabel), 'warning');
     } else {
       const isDisabled = target.hasAttribute('data-disabled') || target.getAttribute('aria-disabled') === 'true' || target.innerText.includes('Unavailable');
       if (isDisabled) {
         suppressEscClose = true;
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-        showToast(`🔒 当前账号暂无 [${targetLabel}] 使用权限`, 'warning');
+        showToast(t('toastNoPermission', targetLabel), 'warning');
       } else {
         simulateFullClick(target);
         success = true;
-        showToast(`⚡ 已成功切换模型至：${targetLabel}`, 'success');
+        showToast(t('toastSwitched', targetLabel), 'success');
       }
     }
 
@@ -513,12 +817,12 @@
   window.__selectModelWithEffort = async function (modelBase, effortTier) {
     const nativeTrigger = document.querySelector('button[data-testid="model-selector-trigger"]');
     if (!nativeTrigger) {
-      showToast('❌ 未找到模型选择器', 'error');
+      showToast(t('toastNoTrigger'), 'error');
       return false;
     }
 
     if (nativeTrigger.disabled || nativeTrigger.hasAttribute('disabled')) {
-      showToast('⏳ 对话运行中，暂不可切换模型', 'warning');
+      showToast(t('toastBusy'), 'warning');
       hideEffortPopover();
       return false;
     }
@@ -539,7 +843,7 @@
 
       if (match) {
         if (match.disabled) {
-          showToast(`🔒 当前账号暂无 [${modelBase}] 使用权限`, 'warning');
+          showToast(t('toastNoPermission', modelBase), 'warning');
           return false;
         }
         live.setSelectedModel(match);
@@ -552,7 +856,7 @@
         if (verified) {
           getCurrentActiveModel();
           updateTriggerButton();
-          showToast(`⚡ 已成功切换模型至：${match.label}`, 'success');
+          showToast(t('toastSwitched', match.label), 'success');
           hideEffortPopover();
           closeModal();
           return true;
@@ -585,15 +889,18 @@
         simulateFullClick(targetOption);
         if (optSpan && optSpan !== targetOption) simulateFullClick(optSpan);
         success = true;
-        const tierCap = tNorm === 'xhigh' ? 'Extra High' : (effortTier.charAt(0).toUpperCase() + effortTier.slice(1).toLowerCase());
-        showToast(`⚡ 已成功切换模型至：${modelBase} (${tierCap})`, 'success');
+        const tierMeta = TIER_CATALOG[tNorm];
+        const tierLabel = tierMeta
+          ? getTierTickText(tierMeta)
+          : (tNorm === 'xhigh' ? 'Extra High' : (effortTier.charAt(0).toUpperCase() + effortTier.slice(1).toLowerCase()));
+        showToast(t('toastSwitched', `${modelBase} (${tierLabel})`), 'success');
       }
     }
 
     if (!success) {
       suppressEscClose = true;
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-      showToast(`⚠️ 切换 [${modelBase}] 档位失败`, 'warning');
+      showToast(t('toastTierFailed', modelBase), 'warning');
     }
 
     await new Promise(r => setTimeout(r, 80));
@@ -684,9 +991,8 @@
       return `<div class="agy-pill-dot" data-tier="${i}" style="left: calc(14px + (100% - 28px) * ${f});"></div>`;
     }).join('');
 
-    const ticksHtml = currentActiveTiers.map((t, i) => {
-      const f = count > 1 ? i / (count - 1) : 0;
-      return `<span class="pill-tick-label" data-tier="${i}" style="left: calc(14px + (100% - 28px) * ${f});">${t.zh}</span>`;
+    const ticksHtml = currentActiveTiers.map((tier, i) => {
+      return `<span class="pill-tick-label" data-tier="${i}" style="${getTickPositionStyle(i, count)}">${getTierTickText(tier)}</span>`;
     }).join('');
 
     popover = document.createElement('div');
@@ -702,13 +1008,13 @@
           </svg>
         </div>
         <div class="agy-popover-center-col">
-          <div class="agy-popover-tier-title" id="agy-effort-tier-title">高</div>
+          <div class="agy-popover-tier-title" id="agy-effort-tier-title"></div>
           <div class="agy-popover-model-sub">
             <span id="agy-effort-model-title">Gemini 3.8 Flash</span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </div>
         </div>
-        <button class="agy-popover-close" id="agy-effort-close" title="关闭">✕</button>
+        <button class="agy-popover-close" id="agy-effort-close" type="button" title="${t('closeTitle')}" aria-label="${t('closeTitle')}">✕</button>
       </div>
 
       <!-- 一体化宽胶囊滑轨 (Pill Slider Bar) -->
@@ -716,7 +1022,7 @@
         <div class="agy-pill-track" id="agy-tier-track-base">
           <div class="agy-pill-fill" id="agy-tier-track-fill"></div>
           ${dotsHtml}
-          <div class="agy-pill-thumb" id="agy-tier-thumb" tabindex="0" role="slider"></div>
+          <div class="agy-pill-thumb" id="agy-tier-thumb" tabindex="0" role="slider" aria-label="${t('effortSliderAria')}" aria-valuemin="0" aria-valuemax="${Math.max(0, count - 1)}"></div>
         </div>
         <div class="agy-pill-ticks">
           ${ticksHtml}
@@ -749,10 +1055,12 @@
       const safeIdx = Math.max(0, Math.min(count - 1, idx));
       currentTierIdx = safeIdx;
       const tier = currentActiveTiers[safeIdx];
-      tierTitle.textContent = tier.key === 'xhigh' ? '极高 (Extra High)' : tier.zh;
+      tierTitle.textContent = getTierTitleText(tier);
       tierTitle.style.color = tier.color;
       boltIcon.style.color = tier.color;
       trackFill.style.background = tier.fillColor;
+      thumb.setAttribute('aria-valuenow', String(safeIdx));
+      thumb.setAttribute('aria-valuetext', getTierTitleText(tier));
 
       const f = count > 1 ? safeIdx / (count - 1) : 0;
       thumb.style.left = `calc(14px + (100% - 28px) * ${f})`;
@@ -769,6 +1077,23 @@
         label.style.color = safeIdx === lIdx ? tier.color : '';
       });
     }
+
+    popover.__refreshI18n = () => {
+      const closeBtn = popover.querySelector('#agy-effort-close');
+      if (closeBtn) {
+        closeBtn.title = t('closeTitle');
+        closeBtn.setAttribute('aria-label', t('closeTitle'));
+      }
+      thumb.setAttribute('aria-label', t('effortSliderAria'));
+      popover.querySelectorAll('.pill-tick-label').forEach((label) => {
+        const lIdx = parseInt(label.getAttribute('data-tier'), 10);
+        const tier = currentActiveTiers[lIdx];
+        if (!tier) return;
+        label.textContent = getTierTickText(tier);
+        label.setAttribute('style', getTickPositionStyle(lIdx, count));
+      });
+      applyTierUI(currentTierIdx);
+    };
 
     function snapToTier(targetIdx, triggerChange = true) {
       const safeIdx = Math.max(0, Math.min(count - 1, targetIdx));
@@ -822,7 +1147,7 @@
 
       const previewIdx = count > 1 ? Math.round(ratio * (count - 1)) : 0;
       const pTier = currentActiveTiers[previewIdx];
-      tierTitle.textContent = pTier.key === 'xhigh' ? '极高 (Extra High)' : pTier.zh;
+      tierTitle.textContent = getTierTitleText(pTier);
       tierTitle.style.color = pTier.color;
       boltIcon.style.color = pTier.color;
       trackFill.style.background = pTier.fillColor;
@@ -892,6 +1217,7 @@
   }
 
   function showEffortPopover(anchorEl, modelName) {
+    hideSettingsPopover();
     const tiers = getModelTiers(modelName);
     const popover = createEffortPopover(tiers);
     currentEffortModel = modelName;
@@ -1103,22 +1429,232 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 16px;
         flex-shrink: 0;
+        position: relative;
+        z-index: 30;
       }
       .agy-p-header-title {
         display: flex;
         align-items: center;
         gap: 12px;
+        min-width: 0;
+      }
+      .agy-p-header-title svg {
+        flex-shrink: 0;
       }
       .agy-p-header-title h3 {
         margin: 0;
         font-size: 20px;
         font-weight: 700;
         color: #0f172a;
+        white-space: nowrap;
       }
       .agy-p-header-title span {
-        font-size: 14px;
+        font-size: 13.5px;
         color: #64748b;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .agy-p-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .agy-p-legend {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-right: 6px;
+        padding: 4px 11px;
+        border-radius: 9999px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+      }
+      .agy-legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #475569;
+        white-space: nowrap;
+        user-select: none;
+      }
+      .agy-legend-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .agy-legend-dot.dot-current {
+        background: #eab308;
+        box-shadow: 0 0 5px rgba(234, 179, 8, 0.65);
+      }
+      .agy-legend-dot.dot-avail {
+        background: #10b981;
+        box-shadow: 0 0 5px rgba(16, 185, 129, 0.55);
+      }
+      .agy-legend-dot.dot-locked {
+        background: #f97316;
+      }
+      .agy-legend-rad {
+        font-size: 12px;
+        line-height: 1;
+        color: #d97706;
+        font-weight: 800;
+      }
+      @media (max-width: 1180px) {
+        .agy-p-legend {
+          display: none;
+        }
+      }
+      .agy-settings-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+      .agy-p-settings-btn {
+        width: 34px;
+        height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: transparent;
+        border: 1px solid transparent;
+        color: #64748b;
+        cursor: pointer;
+        border-radius: 9px;
+        padding: 0;
+        transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+        outline: none;
+      }
+      .agy-p-settings-btn:hover {
+        background: #e0f2fe;
+        color: #0284c7;
+        border-color: #bae6fd;
+      }
+      .agy-p-settings-btn.is-open {
+        background: #e0f2fe;
+        color: #0284c7;
+        border-color: #7dd3fc;
+        box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.14);
+      }
+      .agy-gear-icon {
+        transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+      .agy-p-settings-btn.is-open .agy-gear-icon {
+        transform: rotate(45deg);
+      }
+      .agy-settings-popover {
+        position: absolute;
+        top: calc(100% + 10px);
+        right: 0;
+        width: 276px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 14px;
+        padding: 12px 14px;
+        box-shadow: 0 16px 38px rgba(15, 23, 42, 0.18), 0 0 20px rgba(14, 165, 233, 0.14);
+        z-index: 60;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translateY(-6px) scale(0.97);
+        transform-origin: top right;
+        transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.18s ease;
+      }
+      .agy-settings-popover.is-open {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: translateY(0) scale(1);
+      }
+      .agy-settings-popover::before {
+        content: "";
+        position: absolute;
+        top: -6px;
+        right: 11px;
+        width: 10px;
+        height: 10px;
+        background: #ffffff;
+        border-left: 1px solid #cbd5e1;
+        border-top: 1px solid #cbd5e1;
+        transform: rotate(45deg);
+      }
+      .agy-settings-pop-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 8px;
+        margin-bottom: 10px;
+        border-bottom: 1px solid #f1f5f9;
+      }
+      .agy-settings-pop-title {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        color: #64748b;
+      }
+      .agy-settings-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .agy-settings-row-info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .agy-settings-label {
+        font-size: 13px;
+        font-weight: 600;
+        color: #0f172a;
+        line-height: 1.25;
+      }
+      .agy-settings-hint {
+        font-size: 11px;
+        color: #64748b;
+        line-height: 1.3;
+      }
+      .agy-lang-segmented {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        border-radius: 9px;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+      .agy-lang-opt {
+        border: none;
+        background: transparent;
+        color: #64748b;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 5px 10px;
+        border-radius: 7px;
+        cursor: pointer;
+        line-height: 1;
+        white-space: nowrap;
+        transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+        outline: none;
+      }
+      .agy-lang-opt:hover:not(.is-active) {
+        color: #0f172a;
+        background: rgba(255, 255, 255, 0.75);
+      }
+      .agy-lang-opt.is-active {
+        background: linear-gradient(135deg, #0ea5e9, #0284c7);
+        color: #ffffff;
+        box-shadow: 0 2px 6px rgba(2, 132, 199, 0.32);
       }
       .agy-p-close {
         background: transparent;
@@ -1366,6 +1902,18 @@
         line-height: 1.1;
         white-space: nowrap;
         overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+      #agy-periodic-modal-overlay[data-lang="en"] .agy-elem-cell .zh-name {
+        font-size: clamp(7.5px, 0.62vw, 9.5px);
+        font-weight: 600;
+        letter-spacing: -0.25px;
+        padding: 0 1px;
+      }
+      #agy-periodic-modal-overlay[data-lang="en"] .agy-elem-cell.is-series-placeholder .series-zh {
+        font-size: clamp(7.5px, 0.6vw, 9px);
+        letter-spacing: -0.25px;
       }
 
       /* 亮色核心效果：开放的 Gemini 4 元素模型【强烈发光亮起并标记可选】 */
@@ -1391,16 +1939,22 @@
         box-shadow: 0 0 12px rgba(2, 132, 199, 0.7) !important;
       }
       .agy-elem-cell.is-available::after {
-        content: "可选";
+        content: "Open";
         position: absolute;
         top: 2px;
         right: 2px;
-        font-size: 8.5px;
+        font-size: 7.5px;
         padding: 1px 3.5px;
         background: #10b981;
         color: #ffffff;
         border-radius: 3px;
         font-weight: 700;
+        letter-spacing: -0.1px;
+      }
+      #agy-periodic-modal-overlay[data-lang="zh"] .agy-elem-cell.is-available::after {
+        content: "可选";
+        font-size: 8.5px;
+        letter-spacing: 0;
       }
       @keyframes light-glow-breathe {
         from { box-shadow: 0 0 5px rgba(6, 182, 212, 0.4); }
@@ -1414,16 +1968,22 @@
         box-shadow: 0 0 12px rgba(234, 179, 8, 0.6) !important;
       }
       .agy-elem-cell.is-current::after {
-        content: "当前";
+        content: "Active";
         position: absolute;
         top: 2px;
         right: 2px;
-        font-size: 8.5px;
+        font-size: 7.5px;
         padding: 1px 3.5px;
         border-radius: 3px;
         font-weight: 700;
         background: #eab308;
         color: #0f172a;
+        letter-spacing: -0.1px;
+      }
+      #agy-periodic-modal-overlay[data-lang="zh"] .agy-elem-cell.is-current::after {
+        content: "当前";
+        font-size: 8.5px;
+        letter-spacing: 0;
       }
 
       /* 接口中已发布但当前账号无权限的模型 (Neon 氖, Carbon 碳, Argon 氩, Hydrogen 氢) */
@@ -1441,16 +2001,23 @@
         color: #ea580c;
       }
       .agy-elem-cell.is-unauthorized::after {
-        content: "🔒无权限";
+        content: "🔒Lock";
         position: absolute;
         top: 2px;
         right: 2px;
-        font-size: 8px;
-        padding: 1px 3.5px;
+        font-size: 7px;
+        padding: 1px 3px;
         background: #f97316;
         color: #ffffff;
         border-radius: 3px;
         font-weight: 600;
+        letter-spacing: -0.15px;
+      }
+      #agy-periodic-modal-overlay[data-lang="zh"] .agy-elem-cell.is-unauthorized::after {
+        content: "🔒无权限";
+        font-size: 8px;
+        padding: 1px 3.5px;
+        letter-spacing: 0;
       }
 
       /* 周期表中其他未发布的元素 */
@@ -1464,15 +2031,20 @@
         background: #f8fafc;
       }
       .agy-elem-cell.is-unreleased::after {
-        content: "未发布";
+        content: "N/A";
         position: absolute;
         top: 2px;
         right: 2px;
-        font-size: 7.5px;
+        font-size: 7px;
         color: #94a3b8;
         padding: 1px 3px;
         border-radius: 2px;
         background: #f1f5f9;
+        font-weight: 600;
+      }
+      #agy-periodic-modal-overlay[data-lang="zh"] .agy-elem-cell.is-unreleased::after {
+        content: "未发布";
+        font-size: 7.5px;
         font-weight: 500;
       }
 
@@ -1592,6 +2164,20 @@
       .agy-other-tag.tag-current {
         background: #eab308;
         color: #0f172a;
+      }
+      .agy-other-tag.tag-locked {
+        background: #f1f5f9;
+        color: #64748b;
+      }
+      .agy-other-empty {
+        grid-column: 1 / -1;
+        text-align: center;
+        padding: 14px 12px;
+        font-size: 13px;
+        color: #94a3b8;
+        background: #f8fafc;
+        border: 1px dashed #e2e8f0;
+        border-radius: 10px;
       }
 
       /* 方案一升级版：参考图片2风格的胶囊滑轨能级选择器 */
@@ -1894,7 +2480,7 @@
     btn.onpointerdown = (e) => { e.stopPropagation(); };
     btn.onmousedown = (e) => { e.stopPropagation(); };
 
-    const displayName = currentModelName || '默认模型';
+    const displayName = currentModelName || t('defaultModel');
     let badge = '✦';
     const l = displayName.toLowerCase();
     for (const elem of ALL_ELEMENTS) {
@@ -1914,7 +2500,7 @@
     // 模型名来自宿主应用，使用 textContent 避免 HTML 注入
     btn.querySelector('.elem-badge').textContent = badge;
     btn.querySelector('.model-label-text').textContent = displayName;
-    btn.title = `当前模型：${displayName} (点击选择切换)`;
+    btn.title = t('triggerTooltip', displayName);
   }
 
   // 模态周期表窗口
@@ -1924,6 +2510,7 @@
 
     const overlay = document.createElement('div');
     overlay.id = 'agy-periodic-modal-overlay';
+    overlay.setAttribute('data-lang', currentLang);
     overlay.innerHTML = `
       <div class="agy-periodic-dialog" role="dialog" aria-modal="true">
         <!-- 顶栏 -->
@@ -1934,10 +2521,41 @@
               <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(30 12 12)"/>
               <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-30 12 12)"/>
             </svg>
-            <h3>模型选择矩阵</h3>
-            <span>118 化学元素全周期与镧系·锕系放射性元素族 · 开放模型发光可选</span>
+            <h3 id="agy-p-title"></h3>
+            <span id="agy-p-subtitle"></span>
           </div>
-          <button class="agy-p-close" id="agy-p-close" title="关闭 (Esc)">✕</button>
+          <div class="agy-p-header-actions">
+            <div class="agy-p-legend" id="agy-p-legend" aria-hidden="true">
+              <span class="agy-legend-item"><i class="agy-legend-dot dot-current"></i><span data-i18n="legendCurrent"></span></span>
+              <span class="agy-legend-item"><i class="agy-legend-dot dot-avail"></i><span data-i18n="legendAvailable"></span></span>
+              <span class="agy-legend-item"><i class="agy-legend-dot dot-locked"></i><span data-i18n="legendUnauthorized"></span></span>
+              <span class="agy-legend-item"><span class="agy-legend-rad">☢</span><span data-i18n="legendRadioactive"></span></span>
+            </div>
+            <div class="agy-settings-wrap" id="agy-settings-wrap">
+              <button class="agy-p-settings-btn" id="agy-p-settings-btn" type="button" aria-haspopup="true" aria-expanded="false">
+                <svg class="agy-gear-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+              </button>
+              <div class="agy-settings-popover" id="agy-settings-popover" role="dialog" aria-hidden="true">
+                <div class="agy-settings-pop-head">
+                  <span class="agy-settings-pop-title" id="agy-settings-pop-title"></span>
+                </div>
+                <div class="agy-settings-row">
+                  <div class="agy-settings-row-info">
+                    <span class="agy-settings-label" id="agy-settings-lang-label"></span>
+                    <span class="agy-settings-hint" id="agy-settings-lang-hint"></span>
+                  </div>
+                  <div class="agy-lang-segmented" id="agy-lang-segmented" role="radiogroup">
+                    <button type="button" class="agy-lang-opt" data-lang-opt="en" role="radio" aria-checked="true">EN</button>
+                    <button type="button" class="agy-lang-opt" data-lang-opt="zh" role="radio" aria-checked="false">中文</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button class="agy-p-close" id="agy-p-close" type="button">✕</button>
+          </div>
         </div>
 
         <!-- 周期表网格主体 -->
@@ -1956,9 +2574,9 @@
                 <svg class="agy-other-chevron" id="agy-other-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
-                <span>其他可用模型</span>
+                <span id="agy-other-title-text"></span>
               </div>
-              <div class="agy-other-toggle-hint" id="agy-other-hint">点击展开 (4) ▾</div>
+              <div class="agy-other-toggle-hint" id="agy-other-hint"></div>
             </div>
             <div class="agy-other-grid collapsed" id="agy-other-grid"></div>
           </div>
@@ -1967,36 +2585,65 @@
     `;
     document.body.appendChild(overlay);
 
-    let otherExpanded = false;
+    otherExpanded = false;
     window.__setOtherModelsExpanded = function (exp) {
       otherExpanded = !!exp;
       const otherGrid = document.getElementById('agy-other-grid');
       const otherSection = document.getElementById('agy-other-section');
-      const hint = document.getElementById('agy-other-hint');
-      if (!otherGrid || !otherSection || !hint) return;
+      if (!otherGrid || !otherSection) return;
 
       if (otherExpanded) {
         otherGrid.classList.remove('collapsed');
         otherSection.classList.add('is-expanded');
-        hint.innerHTML = '点击收起 ▴';
       } else {
         otherGrid.classList.add('collapsed');
         otherSection.classList.remove('is-expanded');
-        hint.innerHTML = `点击展开 (${otherModelsList.length}) ▾`;
       }
+      updateOtherModelsHintUI();
     };
 
     const toggleBtn = document.getElementById('agy-other-toggle-btn');
     if (toggleBtn) {
       toggleBtn.onclick = (e) => {
         e.stopPropagation();
+        hideSettingsPopover();
         window.__setOtherModelsExpanded(!otherExpanded);
       };
+      toggleBtn.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          hideSettingsPopover();
+          window.__setOtherModelsExpanded(!otherExpanded);
+        }
+      };
+    }
+
+    const settingsBtn = document.getElementById('agy-p-settings-btn');
+    if (settingsBtn) {
+      settingsBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleSettingsPopover();
+      };
+    }
+    const settingsPop = document.getElementById('agy-settings-popover');
+    if (settingsPop) {
+      settingsPop.onclick = (e) => {
+        e.stopPropagation();
+      };
+      settingsPop.querySelectorAll('.agy-lang-opt').forEach((optBtn) => {
+        optBtn.onclick = (e) => {
+          e.stopPropagation();
+          const chosen = optBtn.getAttribute('data-lang-opt');
+          if (chosen) setLang(chosen);
+        };
+      });
     }
 
     document.getElementById('agy-p-close').onclick = closeModal;
     overlay.onclick = (e) => {
       hideEffortPopover();
+      hideSettingsPopover();
       if (e.target === overlay) closeModal();
     };
     const onEscKeyDown = (e) => {
@@ -2006,7 +2653,15 @@
         return;
       }
       if (e.key === 'Escape') {
-        hideEffortPopover();
+        if (isSettingsPopoverOpen()) {
+          hideSettingsPopover();
+          return;
+        }
+        const effortPop = document.getElementById('agy-effort-popover');
+        if (effortPop && effortPop.style.display !== 'none') {
+          hideEffortPopover();
+          return;
+        }
         if (overlay.classList.contains('active')) closeModal();
       }
     };
@@ -2022,6 +2677,8 @@
     if (pBody) {
       pBody.addEventListener('scroll', () => hideEffortPopover(), { passive: true });
     }
+
+    applyModalI18n();
   }
 
   // 渲染周期表格子与下方其他模型（完全纯净 DOM 渲染，绝不触发任何外部 API）
@@ -2056,12 +2713,11 @@
       if (elem.isSeriesPlaceholder) {
         cell.classList.add('is-series-placeholder', `series-${elem.seriesType}`);
         const isActinide = elem.seriesType === 'actinide';
-        cell.title = isActinide 
-          ? '锕系元素族 (89-103) · 全放射性元素核素 · 点击定位到下方锕系展区' 
-          : '镧系元素族 (57-71) · 点击定位到下方镧系展区';
+        cell.title = isActinide ? t('seriesActinideTooltip') : t('seriesLanthanideTooltip');
 
         cell.onclick = (e) => {
           e.stopPropagation();
+          hideSettingsPopover();
           const fblock = document.getElementById('agy-fblock-container');
           if (fblock) {
             fblock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2077,37 +2733,39 @@
 
         cell.innerHTML = `
           <div class="z-row">
-            <span class="z-num series-z">${elem.z}${elem.radioactive ? ' <span class="radioactive-icon" title="放射性元素族">☢</span>' : ''}</span>
+            <span class="z-num series-z">${elem.z}${elem.radioactive ? ` <span class="radioactive-icon" title="${t('radioactiveSeriesTitle')}">☢</span>` : ''}</span>
           </div>
           <div class="symbol series-sym">${elem.s}</div>
-          <div class="zh-name series-zh">${elem.zh}</div>
+          <div class="zh-name series-zh">${getElementDisplayName(elem)}</div>
         `;
         return cell;
       }
 
       const matchedModel = matchedElementsMap.get(elem.z);
+      const catLabel = getCategoryLabel(elem.cat);
 
       if (matchedModel) {
-        const isCurrent = normCurrent.includes(matchedModel.elemEn.toLowerCase()) || 
+        const isCurrent = normCurrent.includes(matchedModel.elemEn.toLowerCase()) ||
                           normCurrent.includes(matchedModel.elemZh) ||
                           (matchedModel.label && normCurrent.includes(matchedModel.label.toLowerCase()));
         const isAvailable = matchedModel.available;
 
         if (isCurrent) {
           cell.classList.add('is-current');
-          cell.title = `当前模型：${matchedModel.label}`;
+          cell.title = t('cellCurrentTooltip', matchedModel.label, elem, catLabel);
         } else if (isAvailable) {
           cell.classList.add('is-available');
-          cell.title = `匹配模型：${matchedModel.label} (已开放 · 点击切换)`;
+          cell.title = t('cellAvailableTooltip', matchedModel.label, elem, catLabel);
         } else {
           cell.classList.add('is-unauthorized');
-          cell.title = `匹配模型：${matchedModel.label} (已发布 · 当前账号暂无使用权限)`;
+          cell.title = t('cellUnauthorizedTooltip', matchedModel.label, elem, catLabel);
         }
 
         if (!isAvailable) {
           cell.onclick = (e) => {
             e.stopPropagation();
-            showToast(`🔒 模型 [${matchedModel.label}] 当前账号暂无使用权限`, 'warning');
+            hideSettingsPopover();
+            showToast(t('toastModelUnauthorized', matchedModel.label), 'warning');
           };
         } else if (matchedModel.hasEffort) {
           cell.onclick = (e) => {
@@ -2117,27 +2775,27 @@
         } else {
           cell.onclick = (e) => {
             e.stopPropagation();
+            hideSettingsPopover();
             window.__selectRealModel(matchedModel.label);
           };
         }
       } else {
         cell.classList.add('is-unreleased');
-        const radioInfo = elem.radioactive ? ' [☢ 放射性核素]' : '';
-        cell.title = `${elem.z}. ${elem.zh} (${elem.en})${radioInfo} · 未发布`;
+        cell.title = t('cellUnreleasedTooltip', elem, catLabel);
         cell.onclick = (e) => {
           e.stopPropagation();
-          const radioToast = elem.radioactive ? ' [☢ 放射性元素]' : '';
-          showToast(`ℹ️ 元素 [${elem.zh} ${elem.en}]${radioToast} 暂未发布对应模型`, 'info');
+          hideSettingsPopover();
+          showToast(t('toastUnreleased', elem), 'info');
         };
       }
 
       if (elem.radioactive) cell.classList.add('is-radioactive');
       cell.innerHTML = `
         <div class="z-row">
-          <span class="z-num">${elem.z}${elem.radioactive ? ' <span class="radioactive-icon" title="放射性核素">☢</span>' : ''}</span>
+          <span class="z-num">${elem.z}${elem.radioactive ? ` <span class="radioactive-icon" title="${t('radioactiveNuclideTitle')}">☢</span>` : ''}</span>
         </div>
         <div class="symbol">${elem.s}</div>
-        <div class="zh-name">${elem.zh}</div>
+        <div class="zh-name">${getElementDisplayName(elem)}</div>
       `;
       return cell;
     }
@@ -2160,10 +2818,10 @@
       lanLabel.className = 'agy-fblock-label lanthanide-label';
       lanLabel.innerHTML = `
         <div class="fblock-title-box">
-          <span class="fblock-title">★ 镧系元素</span>
-          <span class="fblock-sub">57 - 71 · Lanthanides</span>
+          <span class="fblock-title">${t('fblockLanTitle')}</span>
+          <span class="fblock-sub">${t('fblockLanSub')}</span>
         </div>
-        <span class="fblock-count">15 元素</span>
+        <span class="fblock-count">${t('fblockCount')}</span>
       `;
       fblockGrid.appendChild(lanLabel);
       LANTHANIDES.forEach(elem => {
@@ -2175,10 +2833,10 @@
       actLabel.className = 'agy-fblock-label actinide-label';
       actLabel.innerHTML = `
         <div class="fblock-title-box">
-          <span class="fblock-title">★★ 锕系元素 <span class="radioactive-tag">☢</span></span>
-          <span class="fblock-sub">89 - 103 · 全放射性元素族</span>
+          <span class="fblock-title">${t('fblockActTitle')} <span class="radioactive-tag">☢</span></span>
+          <span class="fblock-sub">${t('fblockActSub')}</span>
         </div>
-        <span class="fblock-count">15 元素</span>
+        <span class="fblock-count">${t('fblockCount')}</span>
       `;
       fblockGrid.appendChild(actLabel);
       ACTINIDES.forEach(elem => {
@@ -2187,50 +2845,62 @@
     }
 
     // 渲染最下方“其他模型”
-    otherModelsList.forEach(m => {
-      const card = document.createElement('div');
-      const isCurrent = (m.label && normCurrent.includes(m.label.toLowerCase())) || 
-        (m.label && m.label.toLowerCase().includes('flash') && normCurrent.includes('flash')) ||
-        (m.label && m.label.toLowerCase().includes('sonnet') && normCurrent.includes('sonnet')) ||
-        (m.label && m.label.toLowerCase().includes('opus') && normCurrent.includes('opus')) ||
-        (m.label && m.label.toLowerCase().includes('gpt-oss') && normCurrent.includes('gpt-oss'));
-      const isAvailable = m.available;
+    if (otherModelsList.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'agy-other-empty';
+      emptyEl.textContent = t('otherModelsEmpty');
+      otherGrid.appendChild(emptyEl);
+    } else {
+      otherModelsList.forEach(m => {
+        const card = document.createElement('div');
+        const isCurrent = (m.label && normCurrent.includes(m.label.toLowerCase())) ||
+          (m.label && m.label.toLowerCase().includes('flash') && normCurrent.includes('flash')) ||
+          (m.label && m.label.toLowerCase().includes('sonnet') && normCurrent.includes('sonnet')) ||
+          (m.label && m.label.toLowerCase().includes('opus') && normCurrent.includes('opus')) ||
+          (m.label && m.label.toLowerCase().includes('gpt-oss') && normCurrent.includes('gpt-oss'));
+        const isAvailable = m.available;
 
-      card.className = 'agy-other-card';
-      if (isCurrent) card.classList.add('is-current');
-      else if (isAvailable) card.classList.add('is-available');
+        card.className = 'agy-other-card';
+        if (isCurrent) card.classList.add('is-current');
+        else if (isAvailable) card.classList.add('is-available');
 
-      const tagText = isCurrent ? '当前' : (isAvailable ? '可选' : '待开放');
-      const tagClass = isCurrent ? 'tag-current' : (isAvailable ? 'tag-avail' : '');
+        const tagText = isCurrent ? t('otherTagCurrent') : (isAvailable ? t('otherTagAvailable') : t('otherTagLocked'));
+        const tagClass = isCurrent ? 'tag-current' : (isAvailable ? 'tag-avail' : 'tag-locked');
 
-      card.innerHTML = `
-        <span class="agy-other-name"></span>
-        <span class="agy-other-tag ${tagClass}">${tagText}</span>
-      `;
-      // 模型名来自宿主应用，使用 textContent 避免 HTML 注入
-      const nameSpan = card.querySelector('.agy-other-name');
-      nameSpan.textContent = m.label;
-      nameSpan.title = m.label;
+        card.innerHTML = `
+          <span class="agy-other-name"></span>
+          <span class="agy-other-tag ${tagClass}"></span>
+        `;
+        // 模型名来自宿主应用，使用 textContent 避免 HTML 注入
+        const nameSpan = card.querySelector('.agy-other-name');
+        nameSpan.textContent = m.label;
+        nameSpan.title = m.label;
+        card.querySelector('.agy-other-tag').textContent = tagText;
 
-      if (!isAvailable) {
-        card.onclick = (e) => {
-          e.stopPropagation();
-          showToast(`🔒 模型 [${m.label}] 当前账号暂无使用权限`, 'warning');
-        };
-      } else if (m.hasEffort) {
-        card.onclick = (e) => {
-          e.stopPropagation();
-          showEffortPopover(card, m.label);
-        };
-      } else {
-        card.onclick = (e) => {
-          e.stopPropagation();
-          window.__selectRealModel(m.label);
-        };
-      }
+        if (!isAvailable) {
+          card.onclick = (e) => {
+            e.stopPropagation();
+            hideSettingsPopover();
+            showToast(t('toastModelUnauthorized', m.label), 'warning');
+          };
+        } else if (m.hasEffort) {
+          card.onclick = (e) => {
+            e.stopPropagation();
+            showEffortPopover(card, m.label);
+          };
+        } else {
+          card.onclick = (e) => {
+            e.stopPropagation();
+            hideSettingsPopover();
+            window.__selectRealModel(m.label);
+          };
+        }
 
-      otherGrid.appendChild(card);
-    });
+        otherGrid.appendChild(card);
+      });
+    }
+
+    updateOtherModelsHintUI();
   }
 
   // 打开模态框（纯净打开，绝不点击原生触发器）
@@ -2244,6 +2914,8 @@
       createModal();
       overlay = document.getElementById('agy-periodic-modal-overlay');
     }
+    hideSettingsPopover();
+    applyModalI18n();
     getCurrentActiveModel();
     initModelMappings();
     renderAll();
@@ -2260,6 +2932,7 @@
 
   function closeModal() {
     hideEffortPopover();
+    hideSettingsPopover();
     const overlay = document.getElementById('agy-periodic-modal-overlay');
     if (overlay) {
       overlay.classList.remove('active');
@@ -2324,6 +2997,8 @@
       window.__ACTINIDES = ACTINIDES;
       window.__openElementsModal = openModal;
       window.__closeElementsModal = closeModal;
+      window.__setElementsLang = setLang;
+      window.__getElementsLang = () => currentLang;
       window.__agyElementsCleanup = () => {
         try { if (window.__agyElementsObserver) window.__agyElementsObserver.disconnect(); } catch (_) {}
         try { if (window.__agyElementsHeartbeat) clearInterval(window.__agyElementsHeartbeat); } catch (_) {}
@@ -2336,7 +3011,7 @@
         try { document.getElementById('agy-model-toast')?.remove(); } catch (_) {}
       };
       window.__agyElementsVer = UI_VERSION;
-      console.log(`[GeminiElements] Pure Clean Periodic Selector Initialized (v${UI_VERSION}).`);
+      console.log(`[GeminiElements] Pure Clean Periodic Selector Initialized (v${UI_VERSION}, lang=${currentLang}).`);
     }
 
     // 等待系统与 DOM 彻底加载就绪（针对系统冷启动与重启场景）
